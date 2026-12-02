@@ -9,8 +9,10 @@ permissions:
   contents: read
 
 env:
-  # Release tag of synergycodes/hubspot-contact-form to embed. Bump to pull a newer widget.
-  CONTACT_FORM_VERSION: v0.1.0
+  # Release of synergycodes/hubspot-contact-form to embed. Bump both together. The sum comes from:
+  # gh release download <tag> --repo synergycodes/hubspot-contact-form --pattern contact-form.js -O - | sha256sum
+  CONTACT_FORM_VERSION: v0.1.4
+  CONTACT_FORM_SHA256: 81871f80bc6fdb95ca6fa1b3b70dc86d12348ee4608b0331c4b46ded79c027dc
 
 jobs:
   build-and-deploy:
@@ -29,17 +31,36 @@ jobs:
 
       # Pull the built contact-form widget from its GitHub Release into public/,
       # so Angular copies it to the site root next to index.html (referenced by
-      # <script src="contact-form.js"> there). For a private hubspot-contact-form
-      # repo, set the CONTACT_FORM_TOKEN secret (a token with read access to it);
-      # for a public repo the built-in token is enough.
+      # <script src="contact-form.js"> there). The repo is private, so the
+      # CONTACT_FORM_TOKEN secret (read access to it) is required. The file is
+      # checked against CONTACT_FORM_SHA256 because a release asset can be
+      # replaced under the same tag.
       - name: Fetch contact-form widget
         env:
-          GH_TOKEN: ${{ secrets.CONTACT_FORM_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.CONTACT_FORM_TOKEN }}
+          HUBSPOT_PORTAL_ID: ${{ vars.HUBSPOT_PORTAL_ID }}
+          HUBSPOT_FORM_ID: ${{ vars.HUBSPOT_FORM_ID }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::set the CONTACT_FORM_TOKEN secret (read access to synergycodes/hubspot-contact-form)"
+            exit 1
+          fi
+          if [ -z "$HUBSPOT_PORTAL_ID" ] || [ -z "$HUBSPOT_FORM_ID" ]; then
+            echo "::error::HUBSPOT_PORTAL_ID and HUBSPOT_FORM_ID must be set as Actions variables"
+            exit 1
+          fi
           gh release download "$CONTACT_FORM_VERSION" \
             --repo synergycodes/hubspot-contact-form \
             --pattern contact-form.js \
-            --output public/contact-form.js --clobber
+            --output public/contact-form.js --clobber || {
+            echo "::error::cannot download release $CONTACT_FORM_VERSION of synergycodes/hubspot-contact-form: CONTACT_FORM_TOKEN is expired, lacks read access to that repo, or the release does not exist"
+            exit 1
+          }
+          actual=$(sha256sum public/contact-form.js | cut -d' ' -f1)
+          if [ "$actual" != "$CONTACT_FORM_SHA256" ]; then
+            echo "::error::contact-form.js checksum mismatch: expected $CONTACT_FORM_SHA256, got $actual. After a version bump, update CONTACT_FORM_SHA256; otherwise the release asset was replaced"
+            exit 1
+          fi
 
       - name: Build
         run: npm run build -- --base-href /templates/av/
@@ -53,12 +74,8 @@ jobs:
           HUBSPOT_PORTAL_ID: ${{ vars.HUBSPOT_PORTAL_ID }}
           HUBSPOT_FORM_ID: ${{ vars.HUBSPOT_FORM_ID }}
         run: |
-          if [ -z "$HUBSPOT_PORTAL_ID" ] || [ -z "$HUBSPOT_FORM_ID" ]; then
-            echo "::error::HUBSPOT_PORTAL_ID and HUBSPOT_FORM_ID must be set as Actions variables"
-            exit 1
-          fi
           index="dist/ng-diagram-av-schematic/browser/index.html"
-          tag="<script src=\"contact-form.js\" data-portal-id=\"$HUBSPOT_PORTAL_ID\" data-form-id=\"$HUBSPOT_FORM_ID\" defer></script>"
+          tag="<script src=\"contact-form.js?v=$CONTACT_FORM_VERSION\" data-portal-id=\"$HUBSPOT_PORTAL_ID\" data-form-id=\"$HUBSPOT_FORM_ID\" defer></script>"
           node -e '
             const fs = require("fs");
             const [file, tag] = process.argv.slice(1);
