@@ -75,7 +75,14 @@ jobs:
           HUBSPOT_FORM_ID: ${{ vars.HUBSPOT_FORM_ID }}
         run: |
           index="dist/ng-diagram-av-schematic/browser/index.html"
-          tag="<script src=\"contact-form.js?v=$CONTACT_FORM_VERSION\" data-portal-id=\"$HUBSPOT_PORTAL_ID\" data-form-id=\"$HUBSPOT_FORM_ID\" defer></script>"
+          tag="<script src=\"contact-form.js?v=$CONTACT_FORM_VERSION\""
+          tag="$tag data-portal-id=\"$HUBSPOT_PORTAL_ID\" data-form-id=\"$HUBSPOT_FORM_ID\""
+          tag="$tag data-header=\"Looking for custom AV design software?\""
+          tag="$tag data-description=\"Leave your details and we'll get back within 24 hours.\""
+          tag="$tag data-footer=\"Using ngDiagram in your project?\""
+          tag="$tag data-footer-link-label=\"GitHub\""
+          tag="$tag data-footer-link-url=\"https://github.com/synergycodes/ng-diagram\""
+          tag="$tag defer></script>"
           node -e '
             const fs = require("fs");
             const [file, tag] = process.argv.slice(1);
